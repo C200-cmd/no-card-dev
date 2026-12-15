@@ -1,0 +1,20 @@
+{
+  "warn_days": 30,
+  "items": [
+    {
+      "name": "My free-hosting site",
+      "url": "https://your-site.example.com",
+      "note": "log in to the hosting panel monthly to keep it active"
+    },
+    {
+      "name": "My free domain",
+      "url": "https://your-domain.example.com",
+      "expires": "2036-12-13",
+      "note": "renew the free domain before it expires"
+    },
+    {
+      "name": "Cloudflare Worker demo",
+      "url": "https://your-worker.workers.dev"
+    }
+  ]
+}
