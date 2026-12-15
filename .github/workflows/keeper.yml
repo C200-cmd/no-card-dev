@@ -1,0 +1,15 @@
+name: free-tier keeper
+
+on:
+  schedule:
+    - cron: "0 1 * * 1"   # every Monday 01:00 UTC
+  workflow_dispatch:
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check free sites and expiry dates
+        # Copy config.example.json to config.json with your own sites first.
+        run: python3 keeper.py config.json
