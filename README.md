@@ -4,6 +4,8 @@
 > verified by hand, with the card requirements and expiry traps spelled out.
 > Plus `keeper.py`, a zero-dependency checker that warns you before your
 > free site or domain expires.
+>
+> [English version](README.en.md)
 
 很多“免费资源大全”只抄官网文案，不说要不要绑卡、国内借记卡能不能过、
 领完会不会过期被回收。这个清单不一样：**每条都标注实测状态和卡的要求**，
