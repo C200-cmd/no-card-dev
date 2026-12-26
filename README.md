@@ -62,10 +62,22 @@ python3 keeper.py config.json
 4/4 healthy
 ```
 
-- 有站点挂了或 30 天内到期时退出码为 1，可直接挂 cron / GitHub Actions
-  （仓库里有现成的 `.github/workflows/keeper.yml`，每周自动检查）
+- 退出码 0 表示所有已配置的检查项通过；1 表示存在故障或到期预警；2 表示配置无效（例如缺失、空列表或没有 URL/到期日），不会发起网络请求。
 - `--json` 输出机器可读报告，`--warn-days N` 自定义预警天数
 - 含 HTTPS 证书到期检查
+
+### GitHub Actions：离线测试与真实检查
+
+- 默认每周一 01:00 UTC、推送到 main 或提交 PR 时运行离线单元测试；**这不代表网站已检查**。
+- 如需在线检查公开站点，在仓库 Settings → Secrets and variables → Actions → Variables 中设置 `KEEPER_CONFIG_JSON`（和示例文件相同的 JSON 结构）。仅填写明确可公开的 URL、日期和备注；报告会打印这些信息，公开仓库的日志可见，不要放密码、令牌或私人地址。
+- 手动运行时选择 `check_live`，或设置变量 `KEEPER_LIVE_CHECKS=true` 启用每周在线检查。未配置或配置无效时，明确要求在线检查的任务会失败。
+- 私人目标请在本地或受控的私有工作流中检查，不要提交 `config.json`。GitHub 定时任务可能延迟或不执行；HTTP/TLS 检查也不等于登录托管商控制面板，不能保证托管账户保活。
+
+本地离线测试：
+
+```bash
+python3 -m unittest discover -s tests -v
+```
 
 ## 贡献
 

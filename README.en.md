@@ -67,12 +67,23 @@ Sample output (real run):
 4/4 healthy
 ```
 
-- Exit code 1 when a site is down or expires within 30 days — drop it into
-  cron / GitHub Actions (a ready-made `.github/workflows/keeper.yml` in this
-  repo checks weekly)
+- Exit 0 means all configured checks passed; 1 means a site is down or an expiry warning requires attention; 2 means invalid configuration (e.g. a missing or empty list, or no URL/expiry). Invalid config is rejected before network requests.
 - `--json` for a machine-readable report, `--warn-days N` for a custom
   warning window
 - Includes HTTPS certificate expiry checks
+
+### GitHub Actions: offline tests vs. live checks
+
+- By default, the workflow runs offline unit tests every Monday at 01:00 UTC, on pushes to main, and on pull requests. **A passing test job does not mean websites were checked.**
+- To check public targets, set `KEEPER_CONFIG_JSON` in repository Settings → Secrets and variables → Actions → Variables using the example JSON structure. Use only URLs, dates, and notes safe to publish: reports print these details and public workflow logs are visible. Never include passwords, tokens, or private targets.
+- Select `check_live` for a manual run, or set repository variable `KEEPER_LIVE_CHECKS=true` to enable weekly live checks. An explicitly requested live run fails if its configuration is absent or invalid.
+- Check private endpoints locally or in a controlled private workflow; do not commit `config.json`. GitHub schedules can be delayed or skipped, and HTTP/TLS checks do not log into a hosting dashboard or guarantee account keepalive.
+
+Run the offline tests locally:
+
+```bash
+python3 -m unittest discover -s tests -v
+```
 
 ## Contributing
 

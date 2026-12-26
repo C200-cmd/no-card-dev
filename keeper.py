@@ -9,7 +9,7 @@ Usage:
     python keeper.py config.json --warn-days 30
 
 Exit code is 1 when anything is down or expires within the warning window,
-so it drops straight into cron / GitHub Actions.
+so it drops straight into cron / GitHub Actions. Invalid configuration exits 2.
 
 Config format (see config.example.json):
     {
@@ -26,6 +26,7 @@ import socket
 import ssl
 import sys
 import urllib.error
+import urllib.parse
 import urllib.request
 from datetime import date, datetime, timezone
 
@@ -129,6 +130,54 @@ def format_report(results, warn_days):
     return "\n".join(lines)
 
 
+def load_config(path, warn_override=None):
+    """Read and validate the entire config before performing any checks."""
+    with open(path, encoding="utf-8") as f:
+        config = json.load(f)
+    if not isinstance(config, dict):
+        raise ValueError("configuration must be a JSON object")
+
+    warn_days = warn_override if warn_override is not None else config.get("warn_days", 30)
+    if type(warn_days) is not int or warn_days < 0:
+        raise ValueError("warn_days must be a non-negative integer")
+
+    items = config.get("items")
+    if not isinstance(items, list) or not items:
+        raise ValueError("items must be a non-empty list of check targets")
+
+    for index, item in enumerate(items, 1):
+        prefix = f"item {index}"
+        if not isinstance(item, dict):
+            raise ValueError(f"{prefix}: must be an object")
+        for field in ("name", "url", "expires", "note"):
+            if field in item and not isinstance(item[field], str):
+                raise ValueError(f"{prefix}: {field} must be a string")
+        url = item.get("url", "")
+        expires = item.get("expires", "")
+        if not url and not expires:
+            raise ValueError(f"{prefix}: provide a URL or an expiry date")
+        if url:
+            try:
+                parsed = urllib.parse.urlsplit(url)
+                valid = (parsed.scheme in ("http", "https") and parsed.hostname
+                         and parsed.username is None and parsed.password is None
+                         and not any(c.isspace() or ord(c) < 32 for c in url))
+                # Accessing port validates malformed/out-of-range port numbers.
+                parsed.port
+            except ValueError:
+                valid = False
+            if not valid:
+                raise ValueError(f"{prefix}: use a valid HTTP(S) URL without credentials")
+        if expires:
+            try:
+                parsed_date = date.fromisoformat(expires)
+                if parsed_date.isoformat() != expires:
+                    raise ValueError
+            except ValueError:
+                raise ValueError(f"{prefix}: expires must be a valid YYYY-MM-DD date") from None
+    return items, warn_days
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("config", help="path to config JSON")
@@ -137,11 +186,13 @@ def main(argv=None):
                         help="warn when expiry is within this many days (default: config warn_days or 30)")
     args = parser.parse_args(argv)
 
-    with open(args.config, encoding="utf-8") as f:
-        config = json.load(f)
-    warn_days = args.warn_days if args.warn_days is not None else int(config.get("warn_days", 30))
+    try:
+        items, warn_days = load_config(args.config, args.warn_days)
+    except (OSError, ValueError) as exc:
+        print(f"Configuration error: {exc}", file=sys.stderr)
+        return 2
 
-    results = [evaluate(item, warn_days) for item in config.get("items", [])]
+    results = [evaluate(item, warn_days) for item in items]
     if args.json:
         print(json.dumps({"warn_days": warn_days, "results": results}, ensure_ascii=False, indent=2))
     else:

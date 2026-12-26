@@ -1,10 +1,16 @@
+import contextlib
+import io
+import json
+import subprocess
 import sys
+import tempfile
 import unittest
 from datetime import date
 from pathlib import Path
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from keeper import days_until, evaluate, format_report
+from keeper import days_until, evaluate, format_report, main
 
 TODAY = date(2026, 12, 14)
 ok_http = lambda url: (200, None)
@@ -41,6 +47,81 @@ class TestKeeper(unittest.TestCase):
         report = format_report([r], 30)
         self.assertIn("EXPIRED", report)
         self.assertIn("0/1 healthy", report)
+
+
+class TestKeeperCLI(unittest.TestCase):
+    def run_config(self, config, *, raw=False, args=()):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "config.json"
+            if config is not None:
+                path.write_text(config if raw else json.dumps(config), encoding="utf-8")
+            output, errors = io.StringIO(), io.StringIO()
+            # Never hit a real endpoint in this suite.
+            with patch("keeper.evaluate", side_effect=lambda item, warn:
+                       evaluate(item, warn, today=TODAY, http_checker=ok_http,
+                                tls_checker=no_tls)) as checked:
+                with contextlib.redirect_stdout(output), contextlib.redirect_stderr(errors):
+                    code = main([str(path), *args])
+            return code, output.getvalue(), errors.getvalue(), checked.call_count
+
+    def test_missing_and_malformed_config(self):
+        for value, raw in [(None, False), ("{broken", True)]:
+            with self.subTest(value=value):
+                code, out, err, count = self.run_config(value, raw=raw)
+                self.assertEqual(code, 2)
+                self.assertIn("Configuration error", err)
+                self.assertEqual(count, 0)
+                self.assertNotIn("healthy", out)
+
+    def test_empty_or_non_checkable_targets_are_errors(self):
+        invalid = [{}, {"items": []}, {"items": [{}]}, {"items": None},
+                   {"items": ["site"]}, [], {"items": [{"url": "ftp://example.test"}]},
+                   {"items": [{"url": "https://user:secret@example.test"}]},
+                   {"items": [{"url": "https://"}]},
+                   {"items": [{"url": "https://example.test:99999"}]},
+                   {"items": [{"expires": "not-a-date"}]},
+                   {"items": [{"expires": "2036-02-30"}]},
+                   {"items": [{"url": 123}]},
+                   {"warn_days": -1, "items": [{"expires": "2036-01-01"}]}]
+        for value in invalid:
+            with self.subTest(value=value):
+                code, out, err, count = self.run_config(value)
+                self.assertEqual(code, 2)
+                self.assertEqual(count, 0)
+                self.assertIn("Configuration error", err)
+                self.assertNotIn("healthy", out)
+
+    def test_validates_all_targets_before_first_network_check(self):
+        config = {"items": [{"url": "https://example.test"}, {}]}
+        code, _, _, count = self.run_config(config)
+        self.assertEqual(code, 2)
+        self.assertEqual(count, 0)
+
+    def test_valid_expiry_only_item(self):
+        code, out, _, count = self.run_config({"items": [{"expires": "2036-12-13"}]})
+        self.assertEqual((code, count), (0, 1))
+        self.assertIn("1/1 healthy", out)
+
+    def test_warning_exit_and_json_report(self):
+        code, out, _, count = self.run_config(
+            {"items": [{"expires": "2026-12-20"}]}, args=("--json",))
+        self.assertEqual((code, count), (1, 1))
+        self.assertFalse(json.loads(out)["results"][0]["ok"])
+
+    def test_configured_healthy_url(self):
+        code, out, _, count = self.run_config({"items": [{"url": "https://example.test"}]})
+        self.assertEqual((code, count), (0, 1))
+        self.assertIn("HTTP 200", out)
+
+    def test_cli_entrypoint_exit_codes(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "config.json"
+            cli = [sys.executable, str(Path(__file__).resolve().parents[1] / "keeper.py"), str(path)]
+            for config, expected in [({}, 2), ({"items": [{"expires": "2036-12-13"}]}, 0),
+                                     ({"items": [{"expires": "2000-01-01"}]}, 1)]:
+                path.write_text(json.dumps(config), encoding="utf-8")
+                result = subprocess.run(cli, capture_output=True, text=True, check=False)
+                self.assertEqual(result.returncode, expected, result.stdout + result.stderr)
 
 
 if __name__ == "__main__":
