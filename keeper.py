@@ -58,8 +58,7 @@ def check_tls_expiry(hostname, port=443, timeout=10):
         with socket.create_connection((hostname, port), timeout=timeout) as sock:
             with ctx.wrap_socket(sock, server_hostname=hostname) as ssock:
                 cert = ssock.getpeercert()
-        not_after = datetime.strptime(cert["notAfter"], "%b %d %H:%M:%S %Y %Z")
-        not_after = not_after.replace(tzinfo=timezone.utc)
+        not_after = datetime.fromtimestamp(ssl.cert_time_to_seconds(cert["notAfter"]), timezone.utc)
         return (not_after - datetime.now(timezone.utc)).days
     except Exception:
         return None
@@ -87,9 +86,12 @@ def evaluate(item, warn_days, today=None, http_checker=check_http, tls_checker=c
             problems.append(f"expires in {expiry_days} days")
 
     tls_days = None
-    if url.startswith("https://"):
-        host = url.split("/")[2].split(":")[0]
-        tls_days = tls_checker(host)
+    endpoint = urllib.parse.urlsplit(url)
+    if endpoint.scheme == "https":
+        if endpoint.port is None:
+            tls_days = tls_checker(endpoint.hostname)
+        else:
+            tls_days = tls_checker(endpoint.hostname, endpoint.port)
         if tls_days is not None and tls_days <= warn_days:
             problems.append(f"TLS certificate expires in {tls_days} days")
 
@@ -163,7 +165,7 @@ def load_config(path, warn_override=None):
                          and parsed.username is None and parsed.password is None
                          and not any(c.isspace() or ord(c) < 32 for c in url))
                 # Accessing port validates malformed/out-of-range port numbers.
-                parsed.port
+                valid = valid and parsed.port != 0
             except ValueError:
                 valid = False
             if not valid:
@@ -201,4 +203,8 @@ def main(argv=None):
 
 
 if __name__ == "__main__":
+    # Keep redirected JSON and reports readable across Windows code pages.
+    for stream in (sys.stdout, sys.stderr):
+        if stream is not None and not stream.isatty():
+            stream.reconfigure(encoding="utf-8")
     sys.exit(main())
